@@ -230,3 +230,10 @@ ESP (FW 2026.11.15-5, PR #42) zapisuje „dziś + 18 470 dni” i po każdej pr�
 - **Maksymalnych temperatur i czasów pracy pompy nie ma w ramkach.** Przeglądanie menu nie dodało żadnego nowego rejestru (dalej 192). Nie pasuje też żadna wartość (szukane 13/130, 620, 3988, 1736 min).
 - 1BA2 nie jest dziennym maksimum temperatury (patrz wyżej — to końcówka uzysku całkowitego).
 - Statystyki roczne są niespójne: pompa 28 h 56 min w roku przy 66 h 28 min w miesiącu, maks. kolektor 34 °C w roku przy 83,9 °C 13.11. Najpewniej zepsuły je testy daty (sterownik zmieniał rok 1970/1996/2003/1906…). Uzysk roczny od 15.11 stoi na 105 470.
+
+## Uzyski tygodniowy / miesięczny / roczny — reguły (obserwacje 16.11–1.12.2026)
+
+- **1B9A (tygodniowy) = suma uzysków z 7 ostatnich pełnych dni, w 0,1 kWh**, przeliczana codziennie ok. 00:58 (bez zerowania w poniedziałek). Sprawdzone dokładnie 23.11 (93 = 16–22.11), 24.11 (106), 25.11 (108 – przewidziane z góry), 28.11 (69 = 21–27.11), 1.12 (80 = 24–30.11). Wyświetlacz pokazuje tę samą liczbę z jednostką kWh (105 „kWh” = 10,5 kWh).
+- **1B9B (miesięczny) = suma z 30 ostatnich dni, w 0,1 kWh**: przy przejściu 30.11→1.12 nie wyzerował się (432 → 429).
+- **1B9C + 1BA0·65536 (roczny), też 0,1 kWh**: przez cały listopad stał, a przy przejściu na grudzień zmienił się jedyny raz: 39 934 → 40 324 (+39,0 kWh, zapewne suma za listopad). Wartość bezwzględna (10 586 kWh) jest zepsuta testami daty.
+- **1BA1/1BA2 (całkowity)**: 1BA2 rośnie dokładnie o uzyski dzienne (280 → 358 od 24.11 do 1.12 = 7,8 kWh).
