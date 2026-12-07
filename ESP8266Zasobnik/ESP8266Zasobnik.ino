@@ -45,13 +45,17 @@ const char* password = SECRET_WIFI_PASSWORD;
 #define TechMode "1705" // 0 auto 1-odmrazanie 2-urlopowy
 #define TechPumpOnOff "1744" // zasilanie pompy 
 #define TechPumpPower "1757" // moc pompy
-#define FW_VERSION "2026.11.15-5" // podbijac przy kazdej zmianie
+#define FW_VERSION "2026.12.01-1" // podbijac przy kazdej zmianie
 #define TechTime "1620" // czas na sterowniku
 #define TechDate "17b9" // data na sterowniku: d*2048 + m*128 + rok (format A: rok-2000, format B: rr+156) - patrz DecodeControllerDate
 #define TechPower "1b98" // uzysk chwilowy
 #define TechPowerDaily "1b99" // uzysk dzienny
-#define TechEnergyWeek "1b9a" // uzysk tygodniowy, kWh bez dzielnika
-#define TechEnergyMonth "1b9b" // uzysk miesieczny, kWh bez dzielnika
+#define TechEnergyWeek "1b9a" // uzysk z 7 ostatnich pelnych dni, x0,1 kWh (wyswietlacz pokazuje bez przecinka)
+#define TechEnergyMonth "1b9b" // uzysk z 30 ostatnich dni, x0,1 kWh
+#define TechEnergyYear "1b9c" // uzysk roczny x0,1 kWh, mlodsze slowo (doliczany raz w miesiacu)
+#define TechEnergyYearHi "1ba0" // uzysk roczny, starsze slowo
+#define TechEnergyTotal100 "1ba1" // uzysk calkowity, setki kWh
+#define TechEnergyTotal01 "1ba2" // uzysk calkowity, reszta x0,1 kWh (0..999)
 #define TechState "157c" // stan sterownika: 0x1E reczna, 0x62 normalna (?), 0x68 przegrzanie kolektora
 
 //#1B98 -> Uzysk chwilowy [0051=>8.1kWh]
@@ -737,8 +741,10 @@ String ValuesHTML()
 	if (mypin.indexOf(TechPumpPower) != -1) s += "Moc pompy: " + String(HexToLong(mypin[TechPumpPower])) + " %<br/>";
 	if (mypin.indexOf(TechPower) != -1) s += "Uzysk chwilowy: " + String(HexToLong(mypin[TechPower]) / 10.0, 1) + " kW<br/>";
 	if (mypin.indexOf(TechPowerDaily) != -1) s += "Uzysk dzienny: " + String(HexToLong(mypin[TechPowerDaily]) / 10.0, 1) + " kWh<br/>";
-	if (mypin.indexOf(TechEnergyWeek) != -1) s += "Uzysk tygodniowy: " + String(HexToLong(mypin[TechEnergyWeek])) + " kWh<br/>";
-	if (mypin.indexOf(TechEnergyMonth) != -1) s += "Uzysk miesieczny: " + String(HexToLong(mypin[TechEnergyMonth])) + " kWh<br/>";
+	if (mypin.indexOf(TechEnergyWeek) != -1) s += "Uzysk z 7 dni: " + String(HexToLong(mypin[TechEnergyWeek]) / 10.0, 1) + " kWh<br/>";
+	if (mypin.indexOf(TechEnergyMonth) != -1) s += "Uzysk z 30 dni: " + String(HexToLong(mypin[TechEnergyMonth]) / 10.0, 1) + " kWh<br/>";
+	if (mypin.indexOf(TechEnergyYear) != -1 && mypin.indexOf(TechEnergyYearHi) != -1) s += "Uzysk roczny: " + String(EnergyYear(), 1) + " kWh<br/>";
+	if (mypin.indexOf(TechEnergyTotal100) != -1 && mypin.indexOf(TechEnergyTotal01) != -1) s += "Uzysk calkowity: " + String(EnergyTotal(), 1) + " kWh<br/>";
 	if (mypin.indexOf(TechTime) != -1)
 	{
 		long v = HexToLong(mypin[TechTime]);
@@ -1420,7 +1426,7 @@ void MqttConnect()
 
 	// po (ponownym) polaczeniu wyslij wszystkie znane wartosci
 	const char* keys[] = { TechTempSolar, TechTempTank, TechMode, TechPumpOnOff, TechPumpPower, TechPower, TechPowerDaily,
-		TechEnergyWeek, TechEnergyMonth, TechState };
+		TechEnergyWeek, TechEnergyMonth, TechEnergyYear, TechEnergyTotal01, TechState };
 	for (const char* k : keys)
 	{
 		if (mypin.indexOf(k) != -1)
@@ -1428,6 +1434,18 @@ void MqttConnect()
 	}
 	PublishDiag();
 	rawSummaryDirty = true;
+}
+
+// uzysk roczny w kWh: (1BA0*65536 + 1B9C) x0,1 kWh
+float EnergyYear()
+{
+	return (HexToLong(mypin[TechEnergyYearHi]) * 65536.0 + HexToLong(mypin[TechEnergyYear])) / 10.0;
+}
+
+// uzysk calkowity w kWh: 1BA1*100 + 1BA2 x0,1 kWh (np. 122 i 172 -> 12217,2 kWh = 12,22 MWh na wyswietlaczu)
+float EnergyTotal()
+{
+	return HexToLong(mypin[TechEnergyTotal100]) * 100.0 + HexToLong(mypin[TechEnergyTotal01]) / 10.0;
 }
 
 void PublishValue(String key, String value)
@@ -1472,12 +1490,26 @@ void PublishValue(String key, String value)
 	else if (key == TechEnergyWeek)
 	{
 		obj = "energy_week";
-		payload = String(HexToLong(value));
+		payload = String(HexToLong(value) / 10.0, 1);
 	}
 	else if (key == TechEnergyMonth)
 	{
 		obj = "energy_month";
-		payload = String(HexToLong(value));
+		payload = String(HexToLong(value) / 10.0, 1);
+	}
+	else if (key == TechEnergyYear || key == TechEnergyYearHi)
+	{
+		if (mypin.indexOf(TechEnergyYear) == -1 || mypin.indexOf(TechEnergyYearHi) == -1)
+			return;
+		obj = "energy_year";
+		payload = String(EnergyYear(), 1);
+	}
+	else if (key == TechEnergyTotal100 || key == TechEnergyTotal01)
+	{
+		if (mypin.indexOf(TechEnergyTotal100) == -1 || mypin.indexOf(TechEnergyTotal01) == -1)
+			return;
+		obj = "energy_total";
+		payload = String(EnergyTotal(), 1);
 	}
 	else if (key == TechState)
 	{
@@ -1656,10 +1688,16 @@ void PublishDiscovery()
 		",\"dev_cla\":\"power\",\"unit_of_meas\":\"kW\",\"stat_cla\":\"measurement\"");
 	PublishDiscoveryEntity("sensor", "energy_daily", "Uzysk dzienny", "energy_daily",
 		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total_increasing\"");
-	PublishDiscoveryEntity("sensor", "energy_week", "Uzysk tygodniowy", "energy_week",
-		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total_increasing\"");
-	PublishDiscoveryEntity("sensor", "energy_month", "Uzysk miesięczny", "energy_month",
-		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total_increasing\"");
+	// 7 i 30 dni to sumy kroczace (rosna i maleja) - stat_cla total, nie total_increasing
+	PublishDiscoveryEntity("sensor", "energy_week", "Uzysk z 7 dni", "energy_week",
+		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total\",\"sug_dsp_prc\":1");
+	PublishDiscoveryEntity("sensor", "energy_month", "Uzysk z 30 dni", "energy_month",
+		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total\",\"sug_dsp_prc\":1");
+	PublishDiscoveryEntity("sensor", "energy_year", "Uzysk roczny", "energy_year",
+		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total_increasing\",\"sug_dsp_prc\":1");
+	// licznik do panelu Energia
+	PublishDiscoveryEntity("sensor", "energy_total", "Uzysk całkowity", "energy_total",
+		",\"dev_cla\":\"energy\",\"unit_of_meas\":\"kWh\",\"stat_cla\":\"total_increasing\",\"sug_dsp_prc\":1");
 	PublishDiscoveryEntity("sensor", "state", "Stan sterownika", "state",
 		",\"ic\":\"mdi:solar-panel\"");
 
